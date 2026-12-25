@@ -1,0 +1,17 @@
+# Build outputs & temporary directories
+out/
+package/
+tmp/
+boot.img
+*.log
+
+# Base ROM boot image (supply your own LineageOS boot.img)
+inputs/lineage-boot.img
+
+# Compiled objects & Python cache
+*.o
+*.a
+*.ko
+*.cmd
+*.pyc
+__pycache__/
