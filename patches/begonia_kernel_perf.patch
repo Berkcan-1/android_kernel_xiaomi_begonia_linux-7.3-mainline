@@ -1,0 +1,189 @@
+diff -ruN a/drivers/soc/mediatek/begonia-cpufreq.c b/drivers/soc/mediatek/begonia-cpufreq.c
+--- a/drivers/soc/mediatek/begonia-cpufreq.c	2027-01-01 00:48:22.528862127 +0300
++++ b/drivers/soc/mediatek/begonia-cpufreq.c	2027-01-02 11:41:45.712470286 +0300
+@@ -219,10 +219,37 @@
+  */
+ /* Protected by bg_limits_lock, including policy reinitialization. */
+ static bool battery_saver;
++static unsigned int thermal_big_cap_khz = FREQ_QOS_MAX_DEFAULT_VALUE;
++static unsigned int thermal_little_cap_khz = FREQ_QOS_MAX_DEFAULT_VALUE;
++
++static void bg_report_hw_pressure(struct bg_cluster *c, s32 limit_khz)
++{
++	struct cpumask mask;
++	unsigned int max_khz = c->opps[c->nr_opps - 1].freq_khz;
++	unsigned long cap_khz;
++	int cpu;
++
++	cpumask_clear(&mask);
++	if (c == &bg_clusters[0]) {
++		for (cpu = 0; cpu < 6; cpu++)
++			if (cpu_possible(cpu))
++				cpumask_set_cpu(cpu, &mask);
++	} else {
++		for (cpu = 6; cpu < 8; cpu++)
++			if (cpu_possible(cpu))
++				cpumask_set_cpu(cpu, &mask);
++	}
++	cap_khz = (limit_khz > 0 && (unsigned int)limit_khz < max_khz)
++			? (unsigned long)limit_khz : (unsigned long)max_khz;
++	arch_update_hw_pressure(&mask, cap_khz);
++}
+ 
+ static s32 screen_limit(struct bg_cluster *c, bool on)
+ {
+ 	unsigned int i;
++	s32 limit = FREQ_QOS_MAX_DEFAULT_VALUE;
++	unsigned int tcap = (c == &bg_clusters[0]) ? thermal_little_cap_khz
++						   : thermal_big_cap_khz;
+ 
+ 	if (!on)
+ 		for (i = 0; i < c->nr_opps; i++)
+@@ -231,8 +258,10 @@
+ 	/* Keep the existing, stricter screen-off caps. Use only OPPs
+ 	 * already present in the PM54 tables, without changing voltages. */
+ 	if (battery_saver)
+-		return c == &bg_clusters[0] ? 1400000 : 1308000;
+-	return FREQ_QOS_MAX_DEFAULT_VALUE;
++		limit = c == &bg_clusters[0] ? 1400000 : 1308000;
++	if (tcap < (unsigned int)limit)
++		limit = (s32)tcap;
++	return limit;
+ }
+ 
+ static int bg_apply_limits(bool on)
+@@ -241,11 +270,14 @@
+ 
+ 	for (i = 0; i < ARRAY_SIZE(bg_clusters); i++) {
+ 		struct bg_cluster *c = &bg_clusters[i];
++		s32 lim = screen_limit(c, on);
+ 
+ 		if (freq_qos_request_active(&c->screen_max) &&
+-		    freq_qos_update_request(&c->screen_max, screen_limit(c, on)) < 0) {
++		    freq_qos_update_request(&c->screen_max, lim) < 0) {
+ 			pr_warn_ratelimited("%s: screen limit failed\n", c->name);
+ 			ret = -EIO;
++		} else {
++			bg_report_hw_pressure(c, lim);
+ 		}
+ 	}
+ 	return ret;
+@@ -258,6 +290,34 @@
+ }
+ EXPORT_SYMBOL(begonia_cpufreq_set_screen);
+ 
++/* Smooth multi-step thermal cap & scheduler hardware-pressure reporting. */
++void begonia_cpufreq_update_thermal(int peak_mc)
++{
++	unsigned int new_big = FREQ_QOS_MAX_DEFAULT_VALUE;
++	unsigned int new_little = FREQ_QOS_MAX_DEFAULT_VALUE;
++
++	if (peak_mc >= 76000) {
++		new_big = 1085000;
++		new_little = 1200000;
++	} else if (peak_mc >= 68000) {
++		new_big = 1308000;
++		new_little = 1600000;
++	} else if (peak_mc >= 60000) {
++		new_big = 1530000;
++		new_little = FREQ_QOS_MAX_DEFAULT_VALUE;
++	} else if (peak_mc >= 56000) {
++		return;
++	}
++
++	guard(mutex)(&bg_limits_lock);
++	if (new_big == thermal_big_cap_khz && new_little == thermal_little_cap_khz)
++		return;
++	thermal_big_cap_khz = new_big;
++	thermal_little_cap_khz = new_little;
++	bg_apply_limits(bg_screen_is_on());
++}
++EXPORT_SYMBOL(begonia_cpufreq_update_thermal);
++
+ static ssize_t begonia_saver_show(struct device *dev,
+ 				  struct device_attribute *attr, char *buf)
+ {
+@@ -392,7 +452,7 @@
+ 				   screen_limit(c, bg_screen_is_on()));
+ 	if (ret < 0)
+ 		return ret;
+-	policy->cpuinfo.transition_latency = 200000; /* 200 us for snappy schedutil */
++	policy->cpuinfo.transition_latency = 100000; /* 100 us for ultra-snappy schedutil */
+ 
+ 	{
+ 		struct device *cpu_dev = get_cpu_device(policy->cpu);
+diff -ruN a/drivers/soc/mediatek/begonia-lvts.c b/drivers/soc/mediatek/begonia-lvts.c
+--- a/drivers/soc/mediatek/begonia-lvts.c	2026-12-25 15:52:35.337115214 +0300
++++ b/drivers/soc/mediatek/begonia-lvts.c	2027-01-02 11:41:45.712550768 +0300
+@@ -4,6 +4,8 @@
+ #include <linux/thermal.h>
+ #include <linux/unaligned.h>
+ 
++extern void __weak begonia_cpufreq_update_thermal(int peak_mc);
++
+ static const u8 count[] = { 2, 3, 2, 1 }, first[] = { 0, 2, 5, 7 };
+ static const u32 speed[] = { 0x10000c, 0x100007, 0x10000c, 0x50000c };
+ static void __iomem *banks, *infra;
+@@ -119,15 +121,23 @@
+ 
+ static int get_peak(struct thermal_zone_device *tz, int *temp)
+ {
+-	return bg_peak(temp);
++	int ret = bg_peak(temp);
++
++	if (!ret && begonia_cpufreq_update_thermal)
++		begonia_cpufreq_update_thermal(*temp);
++	return ret;
+ }
+ 
+ static int __init lvts_begin(void)
+ {
+ 	static const u8 indices[] = {118,119,160,161,162,163,164,165};
+ 	static const struct thermal_zone_device_ops ops = { .get_temp = get_peak };
+-	static const struct thermal_trip crit = { .type = THERMAL_TRIP_CRITICAL,
+-						   .temperature = 85000 };
++	static const struct thermal_trip trips[] = {
++		{ .type = THERMAL_TRIP_PASSIVE, .temperature = 60000, .hysteresis = 4000 },
++		{ .type = THERMAL_TRIP_PASSIVE, .temperature = 68000, .hysteresis = 4000 },
++		{ .type = THERMAL_TRIP_PASSIVE, .temperature = 76000, .hysteresis = 4000 },
++		{ .type = THERMAL_TRIP_CRITICAL, .temperature = 85000, .hysteresis = 0 },
++	};
+ 	struct thermal_zone_device *tz;
+ 	const u8 *p;
+ 	int i, n, ret;
+@@ -156,7 +166,7 @@
+ 		else
+ 			pr_warn("begonia: LVTS bank %d error %d\n", i, ret);
+ 	}
+-	tz = thermal_zone_device_register_with_trips("begonia-lvts", &crit, 1,
++	tz = thermal_zone_device_register_with_trips("begonia-lvts", trips, ARRAY_SIZE(trips),
+ 						     NULL, &ops, NULL, 0, 250);
+ 	if (IS_ERR(tz))
+ 		return PTR_ERR(tz);
+diff -ruN a/drivers/soc/mediatek/begonia-nvt.c b/drivers/soc/mediatek/begonia-nvt.c
+--- a/drivers/soc/mediatek/begonia-nvt.c	2026-12-26 14:01:03.269414888 +0300
++++ b/drivers/soc/mediatek/begonia-nvt.c	2027-01-02 11:41:45.712597022 +0300
+@@ -6,6 +6,7 @@
+ #include <linux/firmware.h>
+ #include <linux/input/mt.h>
+ #include <linux/interrupt.h>
++#include <linux/cpumask.h>
+ #include <linux/mutex.h>
+ #include <linux/workqueue.h>
+ #include <linux/of.h>
+@@ -468,7 +469,14 @@
+ 							     IRQF_SHARED | IRQF_ONESHOT,
+ 							     "begonia-nvt-eint1", in)) {
+ 				nvt_irq_num = irq;
+-				pr_info("begonia-nvt: EINT1 IRQ %d armed (polling disabled)\n", irq);
++				{
++					cpumask_t big_mask;
++					cpumask_clear(&big_mask);
++					cpumask_set_cpu(6, &big_mask);
++					cpumask_set_cpu(7, &big_mask);
++					irq_set_affinity_and_hint(irq, &big_mask);
++				}
++				pr_info("begonia-nvt: EINT1 IRQ %d armed on big cores 6-7\n", irq);
+ 			}
+ 		}
+ 	}

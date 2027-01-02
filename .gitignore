@@ -1,0 +1,45 @@
+# Build outputs
+/out/
+/Image*
+*.o
+*.o.*
+*.a
+*.builtin
+*.ko
+*.symvers
+*.order
+*.mod
+*.mod.c
+*.cmd
+*.dwo
+*.lst
+*.s
+*.su
+*.patch.orig
+*.rej
+*.orig
+*.bak
+
+# Generated kernel config & metadata
+/.config
+/.config.old
+/Module.symvers
+/System.map
+/vmlinux
+/vmlinux.*
+/include/config/
+/include/generated/
+/arch/*/include/generated/
+/scripts/basic/fixdep
+/scripts/kconfig/conf
+/scripts/mod/modpost
+/scripts/mod/mk_elfconfig
+/scripts/dtc/dtc
+
+# Python & editor junk
+__pycache__/
+*.py[cod]
+.vscode/
+.idea/
+.DS_Store
+*~

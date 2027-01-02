@@ -1,0 +1,187 @@
+# SPDX-License-Identifier: GPL-2.0
+# Begonia (Redmi Note 8 Pro / MT6785) — Linux 7.3.10 Performance & Battery Fragment
+# Applied on top of vendor/xiaomi/begonia-kernel/configs/begonia_lab48_defconfig
+# Covers all Begonia-safe kernel features from the 100-item optimization set.
+
+# =============================================================================
+# Part 1: Scheduler & Smoothness (1–20)
+# =============================================================================
+# #2 Cache-Aware Load Balancing (Linux 7.2/7.3 LLC task aggregation)
+CONFIG_SCHED_CACHE=y
+CONFIG_SCHED_CLUSTER=y
+CONFIG_SCHED_MC=y
+# #3/#4 EAS + Schedutil default
+CONFIG_ENERGY_MODEL=y
+CONFIG_CPU_FREQ_GOV_SCHEDUTIL=y
+CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL=y
+# #6 Dynamic Preemption (low-latency PREEMPT default, boot-time switchable)
+CONFIG_PREEMPT_DYNAMIC=y
+CONFIG_PREEMPT=y
+# #7 Utilization Clamping (Android standard 20 buckets = 5% granularity)
+CONFIG_UCLAMP_TASK=y
+CONFIG_UCLAMP_TASK_GROUP=y
+CONFIG_UCLAMP_BUCKETS_COUNT=20
+# #11 Forced threaded IRQ capability for low-latency touch/GPU handling
+CONFIG_IRQ_FORCED_THREADING=y
+# #13 Core Scheduling (security & cache isolation)
+CONFIG_SCHED_SMT=y
+CONFIG_SCHED_CORE=y
+# #15 Tickless idle (NO_HZ_IDLE; NO_HZ_FULL kept off for mobile interactive balance)
+CONFIG_NO_HZ_IDLE=y
+# #20 PSI (Pressure Stall Information) enabled by default
+CONFIG_PSI=y
+# CONFIG_PSI_DEFAULT_DISABLED is not set
+
+# =============================================================================
+# Part 2: Memory Management & ART/GC Acceleration (21–40)
+# =============================================================================
+# #21 MGLRU (Multi-Gen LRU) enabled by default + stats for verification
+CONFIG_LRU_GEN=y
+CONFIG_LRU_GEN_ENABLED=y
+CONFIG_LRU_GEN_STATS=y
+# #22 userfaultfd for Android 16 ART Concurrent Mark-Compact (CMC) GC
+CONFIG_USERFAULTFD=y
+# #24 Per-VMA Locks
+CONFIG_PER_VMA_LOCK=y
+# #26 Multi-Size THP (mTHP) in madvise mode (zero RAM bloat, ART/apps opt-in)
+CONFIG_TRANSPARENT_HUGEPAGE=y
+CONFIG_TRANSPARENT_HUGEPAGE_MADVISE=y
+# CONFIG_TRANSPARENT_HUGEPAGE_ALWAYS is not set
+# #27/#29 ZRAM Multi-Compression (fast LZ4 primary + ZSTD recompression) + Writeback
+CONFIG_ZSMALLOC=y
+CONFIG_ZRAM=y
+CONFIG_ZRAM_BACKEND_LZ4=y
+CONFIG_ZRAM_BACKEND_ZSTD=y
+CONFIG_ZRAM_MULTI_COMP=y
+CONFIG_ZRAM_DEF_COMP_LZ4=y
+CONFIG_ZRAM_WRITEBACK=y
+CONFIG_ZRAM_MEMORY_TRACKING=y
+# #28 KSM with Linux 7.3 low-latency scanning
+CONFIG_KSM=y
+# #30 DAMON (Data Access Monitor) + proactive reclaim & LRU sort
+CONFIG_DAMON=y
+CONFIG_DAMON_VADDR=y
+CONFIG_DAMON_PADDR=y
+CONFIG_DAMON_SYSFS=y
+CONFIG_DAMON_RECLAIM=y
+CONFIG_DAMON_LRU_SORT=y
+# #32 Anonymous VMA Naming (ART / Bionic memory tagging)
+CONFIG_ANON_VMA_NAME=y
+# #34 memfd_secret
+CONFIG_SECRETMEM=y
+# #35 CMA + DMA-BUF CMA heap (0 MiB default global reserve unless DT requests)
+CONFIG_CMA=y
+CONFIG_CMA_AREAS=7
+CONFIG_DMA_CMA=y
+CONFIG_CMA_SIZE_MBYTES=0
+CONFIG_DMABUF_HEAPS_CMA=y
+
+# =============================================================================
+# Part 3: Storage, I/O & Filesystems (41–60)
+# =============================================================================
+# #41 io_uring
+CONFIG_IO_URING=y
+# #42/#43/#44 F2FS Casefolding (Unicode) & Transparent Compression (LZ4/LZ4HC/ZSTD)
+CONFIG_F2FS_FS=y
+CONFIG_F2FS_FS_COMPRESSION=y
+CONFIG_F2FS_FS_LZ4=y
+CONFIG_F2FS_FS_LZ4HC=y
+CONFIG_F2FS_FS_ZSTD=y
+CONFIG_UNICODE=y
+# #45 EROFS with LZ4/LZMA/ZSTD support
+CONFIG_EROFS_FS=y
+CONFIG_EROFS_FS_ZIP=y
+CONFIG_EROFS_FS_ZIP_LZMA=y
+CONFIG_EROFS_FS_ZIP_ZSTD=y
+# #46/#47 FUSE Passthrough (native-speed Scoped Storage)
+CONFIG_FUSE_FS=y
+CONFIG_FUSE_PASSTHROUGH=y
+# #48/#49/#50 Block I/O schedulers (BFQ + Kyber + MQ-Deadline) & cgroup iocost
+CONFIG_IOSCHED_BFQ=y
+CONFIG_BFQ_GROUP_IOSCHED=y
+CONFIG_MQ_IOSCHED_DEADLINE=y
+CONFIG_MQ_IOSCHED_KYBER=y
+CONFIG_BLK_CGROUP_IOCOST=y
+CONFIG_BLK_CGROUP_IOLATENCY=y
+# #52 Inline Encryption (fscrypt)
+CONFIG_FS_ENCRYPTION=y
+CONFIG_FS_ENCRYPTION_INLINE_CRYPT=y
+CONFIG_BLK_INLINE_ENCRYPTION=y
+CONFIG_BLK_INLINE_ENCRYPTION_FALLBACK=y
+# #53 Writeback Throttling (prevents heavy write UI freezes)
+CONFIG_BLK_WBT=y
+CONFIG_BLK_WBT_MQ=y
+# #55 OverlayFS (DSU & modular layers)
+CONFIG_OVERLAY_FS=y
+# #60 Busy polling support
+CONFIG_NET_RX_BUSY_POLL=y
+
+# =============================================================================
+# Part 4: Battery, Power Management & Thermal Control (61–80)
+# =============================================================================
+# #61 Power-Efficient Workqueues by default
+CONFIG_WQ_POWER_EFFICIENT_DEFAULT=y
+# #66/#67 PowerCap + DTPM + IPA (Power Allocator thermal governor)
+CONFIG_POWERCAP=y
+CONFIG_DTPM=y
+CONFIG_DTPM_CPU=y
+CONFIG_THERMAL_GOV_POWER_ALLOCATOR=y
+# #72 RCU Lazy Callbacks (5-10% idle battery savings via NOCB offloading)
+CONFIG_RCU_EXPERT=y
+CONFIG_RCU_NOCB_CPU=y
+CONFIG_RCU_NOCB_CPU_DEFAULT_ALL=y
+CONFIG_RCU_LAZY=y
+# CONFIG_RCU_LAZY_DEFAULT_OFF is not set
+# #74 Cgroup v2 Freezer
+CONFIG_CGROUP_FREEZER=y
+# Note: CONFIG_CPU_IDLE is intentionally left untouched because Begonia's
+# begonia-sleep.c relies on WFI without cpuidle tick freeze for alarmtimer wakeups.
+
+# =============================================================================
+# Part 5: Graphics, Binder IPC, Networking, Security & Tracing (81–100)
+# =============================================================================
+# #81/#82/#83/#85 Binder IPC, DMA-BUF Heaps, Sync File
+CONFIG_ANDROID_BINDER_IPC=y
+CONFIG_ANDROID_BINDERFS=y
+CONFIG_DMABUF_HEAPS=y
+CONFIG_DMABUF_HEAPS_SYSTEM=y
+CONFIG_SYNC_FILE=y
+# #90 eBPF JIT always on
+CONFIG_BPF_JIT=y
+CONFIG_BPF_JIT_ALWAYS_ON=y
+# #91 TCP BBR default congestion control
+CONFIG_TCP_CONG_ADVANCED=y
+CONFIG_TCP_CONG_BBR=y
+CONFIG_DEFAULT_BBR=y
+# #92 FQ_CODEL (default) + CAKE anti-bufferbloat qdiscs
+CONFIG_NET_SCH_DEFAULT=y
+CONFIG_NET_SCH_FQ_CODEL=y
+CONFIG_NET_SCH_CAKE=y
+CONFIG_NET_SCH_FQ=y
+CONFIG_DEFAULT_FQ_CODEL=y
+# #94 Netfilter Flow Table offload (hotspot/tethering acceleration)
+CONFIG_NF_TABLES=y
+CONFIG_NF_TABLES_INET=y
+CONFIG_NF_FLOW_TABLE=y
+CONFIG_NF_FLOW_TABLE_INET=y
+CONFIG_NFT_FLOW_OFFLOAD=y
+# #95 In-kernel WireGuard VPN
+CONFIG_WIREGUARD=y
+# #97 Production debug overhead cleanup (keep Perfetto ftrace/tracepoints/perf_events)
+# CONFIG_KASAN is not set
+# CONFIG_DEBUG_INFO is not set
+CONFIG_DEBUG_INFO_NONE=y
+# CONFIG_DEBUG_PREEMPT is not set
+# CONFIG_DEBUG_SPINLOCK is not set
+# CONFIG_DEBUG_MUTEXES is not set
+# CONFIG_PROVE_LOCKING is not set
+# CONFIG_LOCKDEP is not set
+# CONFIG_SLUB_DEBUG is not set
+# CONFIG_SHRINKER_DEBUG is not set
+# CONFIG_SCHED_DEBUG is not set
+# #98/#99/#100 Futex, Seccomp filter, Perfetto kernel tracepoints
+CONFIG_FUTEX=y
+CONFIG_SECCOMP_FILTER=y
+CONFIG_PERF_EVENTS=y
+CONFIG_TRACEPOINTS=y
+CONFIG_FTRACE=y
